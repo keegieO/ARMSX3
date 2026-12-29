@@ -22,7 +22,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  * own from [BootIntro], once per process, then hands off to Main. Tapping, the Back button, a
  * hard timeout, and any playback error all fall through to the app so a bad codec or slow
  * decode never strands the user on a black screen. The splash is opt-out via the "ui.bootLogo"
- * preference (App settings, default on) — when disabled it launches Main immediately.
+ * preference (App settings, default off) — when disabled it launches Main immediately.
  *
  * Started with [BootIntro.EXTRA_PREVIEW] it is the Preview button in App settings instead:
  * it plays regardless of the toggle and the once-per-process rule, then just closes.
@@ -44,7 +44,7 @@ class BootSplashActivity : ComponentActivity() {
 
         preview = intent?.getBooleanExtra(BootIntro.EXTRA_PREVIEW, false) == true
         val prefs = getSharedPreferences("ARMSX2", MODE_PRIVATE)
-        val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", true)
+        val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", false)
         // XMB mode plays the console's own boot animation in the app instead of this video.
         val xmbMode = prefs.getBoolean(com.armsx2.ui.xmb.XmbMode.PREF_KEY, false)
         if (!preview && (!bootLogoEnabled || playedThisProcess || xmbMode)) {

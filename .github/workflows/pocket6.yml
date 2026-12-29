@@ -39,6 +39,9 @@ jobs:
       # Milestone 1 uses the official flags, so this build is a fair baseline.
       ARM_MARCH: armv8.2-a+dotprod+fp16
       APP_ID: com.armsx3.pocket6
+      # Where Gradle looks for debug.keystore. Said outright, because on this runner it looked
+      # somewhere else and signed each build with a new key.
+      ANDROID_USER_HOME: /home/runner/.android
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 3G
       CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
@@ -140,6 +143,21 @@ jobs:
           grep -rl 'name="app_name"' android/armsx3-ui/app/src --include='*.xml' |
             xargs -r sed -i -E 's|(name="app_name"[^>]*>)[^<]*<|\1Pocket 6 Edition<|' || true
 
+      # Minutes, against the core's hours: a typo in the app stops the build here.
+      - name: Check the app code
+        working-directory: android/armsx3-ui
+        run: ./gradlew :app:compileGithubReleaseKotlin -Parmsx3.minSdk=$ANDROID_API -Parmsx3.needsDotprod=true -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+
+      # Not allowed to stop the build: the project's other tests are compiled with these and are
+      # not ours to keep working. Read this step's result before installing the APK.
+      - name: Test the Pocket 6 code
+        continue-on-error: true
+        working-directory: android/armsx3-ui
+        run: >-
+          ./gradlew :app:testGithubDebugUnitTest
+          --tests 'com.armsx2.ui.home.DeckNavTest' --tests 'com.armsx2.config.Pocket6BoostTest'
+          -Parmsx3.minSdk=$ANDROID_API -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+
       - name: Configure the core
         run: bash android/stamp-git-version.sh && bash android/configure.sh -DARMSX3_ARM_MARCH=$ARM_MARCH
 
@@ -170,6 +188,17 @@ jobs:
           CFLAGS: -w
           CXXFLAGS: -w
         run: ./gradlew :app:assembleGithubRelease -Parmsx3.minSdk=$ANDROID_API -Parmsx3.needsDotprod=true -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" --stacktrace
+
+      # Android refuses an update signed with another key, so never hand one out.
+      - name: Check the APK is signed with our key
+        run: |
+          apk="$(ls android/armsx3-ui/app/build/outputs/apk/github/release/*.apk | head -1)"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          want="$(keytool -exportcert -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | sha256sum | cut -d' ' -f1)"
+          have="$("${tools}apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+          echo "our key: $want"
+          echo "the APK: $have"
+          test -n "$have" && test "$want" = "$have"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4

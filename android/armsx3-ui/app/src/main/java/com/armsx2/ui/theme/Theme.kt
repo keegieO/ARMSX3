@@ -46,18 +46,17 @@ enum class ThemeMode { System, MaterialYou, Rgb, Custom, Light, Blue, Purple, Pi
 object ThemePreferences {
     private const val PreferenceKey = "ui.theme.mode"
 
-    // ARMSX3 ships PURPLE by default -- the PS3 house colour. ARMSX2 defaulted to
-    // System, which resolves to the blue Night scheme and made the whole app look
-    // like ARMSX2. Users can still pick anything in Settings; this is only the
+    // The Pocket 6 Edition starts on BLUE, which its Deck home screen takes its accent from
+    // (ARMSX3 ships purple). Users can still pick anything in Settings; this is only the
     // value a fresh install starts on.
-    val mode = mutableStateOf(ThemeMode.Purple)
+    val mode = mutableStateOf(ThemeMode.Blue)
 
     fun load() {
         // Name-matched rather than hand-enumerated, so adding a colour needs no change here.
         // Anything unrecognised — including the legacy "Dark" — resolves to Blue, which is
         // exactly what "Dark" used to render as.
-        val stored = MainActivityRuntime.prefs.getString(PreferenceKey, ThemeMode.Purple.name)
-        mode.value = ThemeMode.entries.firstOrNull { it.name == stored } ?: ThemeMode.Purple
+        val stored = MainActivityRuntime.prefs.getString(PreferenceKey, ThemeMode.Blue.name)
+        mode.value = ThemeMode.entries.firstOrNull { it.name == stored } ?: ThemeMode.Blue
         loadCustomColor()
         loadOledBase()
     }
@@ -102,10 +101,11 @@ object ThemePreferences {
 object BootLogoPreferences {
     private const val PreferenceKey = "ui.bootLogo"
 
-    val enabled = mutableStateOf(true)
+    // Off in the Pocket 6 Edition: the video held the app back for about three seconds.
+    val enabled = mutableStateOf(false)
 
     fun load() {
-        enabled.value = MainActivityRuntime.prefs.getBoolean(PreferenceKey, true)
+        enabled.value = MainActivityRuntime.prefs.getBoolean(PreferenceKey, false)
     }
 
     fun set(value: Boolean) {

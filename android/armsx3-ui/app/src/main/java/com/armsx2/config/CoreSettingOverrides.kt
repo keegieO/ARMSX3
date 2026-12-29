@@ -213,6 +213,11 @@ object CoreSettingOverrides {
         // unchanged list as a no-op, so this costs nothing on the pushes that change nothing.
         if (LIBRARIES_CONTROL !in merged) merged[LIBRARIES_CONTROL] = "[]"
 
+        // The same for the Pocket 6 Boost settings. No curated screen owns them, so one game's
+        // boost would stay in config.yml and the next title would boot with it. A database entry
+        // that sets them still wins: the core layers it over this at boot.
+        for ((path, value) in Pocket6Boost.stock) if (path !in merged) merged[path] = value
+
         runCatching { ARMSX3.instance.settingsBeginBatch() }
         try {
             merged.forEach { (path, value) ->

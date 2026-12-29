@@ -5,6 +5,7 @@ import com.armsx2.cache.clearRecompilerCache
 import com.armsx2.cache.formatBytes
 import com.armsx2.cache.recompilerCacheRoot
 import com.armsx2.cache.titleCacheDir
+import com.armsx2.config.Pocket6Boost
 import com.armsx2.config.SettingsScope
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +104,8 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // Removed: PS2 speedhack presets (EE cycle rate/skip bundles). No PS3 analogue.
         }
         HelpText(str("perf.speedhackProfile.help"))
+        SettingsDivider()
+        Pocket6BoostRow()
         SettingsDivider()
         // ---- Display Resolution (HW scaler), NetherSX2-style ----------------
         // Shrinks the game's OUTPUT surface (hardware-composer upscales to the
@@ -286,6 +289,27 @@ fun PerformanceTab(state: MutableState<Settings>) {
     }
 }
 
+
+/** The Pocket 6 Boost switch, for every game or for the one these settings were opened for. */
+@Composable
+private fun Pocket6BoostRow() {
+    val scope = InGameOverlay.settingsScope.value
+    val serial = InGameOverlay.currentSerial.value
+    val mode = remember(scope, serial) { mutableStateOf(Pocket6Boost.mode(scope, serial)) }
+    val choices = listOf(Pocket6Boost.Mode.DEFAULT, Pocket6Boost.Mode.OFF, Pocket6Boost.Mode.ON)
+    SegmentedRow(
+        label = str("perf.pocket6Boost.label"),
+        options = listOf(str("perf.pocket6Boost.default"), str("common.off"), str("common.on")),
+        // -1 when the four were set by hand to something else: no chip is highlighted.
+        selectedIndex = choices.indexOf(mode.value),
+        description = str("perf.pocket6Boost.description"),
+        onChange = { index ->
+            Pocket6Boost.set(scope, serial, choices[index])
+            mode.value = Pocket6Boost.mode(scope, serial)
+        },
+        notDefault = mode.value != Pocket6Boost.Mode.DEFAULT,
+    )
+}
 
 @Composable
 private fun ClearCacheRow(spuOnly: Boolean) {

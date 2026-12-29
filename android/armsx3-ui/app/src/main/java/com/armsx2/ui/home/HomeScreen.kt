@@ -251,7 +251,7 @@ fun HomeScreen(
     val showRecents = LibraryChromePreferences.showRecents.value
     val searchPlaceholder = str("games.search.placeholder")
     LaunchedEffect(state.initialized, showSearch) {
-        if (!showSearch && viewModel.state.value.query.isNotEmpty()) viewModel.setQuery("")
+        if (!showSearch && !DeckMode.shown && viewModel.state.value.query.isNotEmpty()) viewModel.setQuery("")
         HomeInputController.setSearchAction(state.initialized && showSearch) {
             LibraryKeyboard.open(viewModel.state.value.query, viewModel::setQuery, searchPlaceholder)
         }
@@ -283,7 +283,16 @@ fun HomeScreen(
             // Nothing live here while the full-screen viewer or the screensaver is up: each draws
             // the same background itself, and two copies of a live theme would each keep the GPU
             // busy.
-            if (viewingBackground || LibraryScreensaver.showing.value) Box(Modifier.fillMaxSize().background(Color.Black)) else LibraryBackdrop()
+            if (viewingBackground || LibraryScreensaver.showing.value) Box(Modifier.fillMaxSize().background(Color.Black))
+            else if (DeckMode.shown && libraryBg == null) {
+                // Deck: the chosen game's own picture, which only moves when the game changes.
+                DeckBackdrop()
+                return@ArmsBackdrop
+            } else LibraryBackdrop()
+            if (DeckMode.shown) {
+                DeckScrim()
+                return@ArmsBackdrop
+            }
             // Scrim so covers and text stay readable over the backdrop, as strong as Background
             // Dimming (App Settings) asks: none by default, since at full strength it took most of
             // a bright theme's colour. At full strength a user-picked image, which can be any
@@ -324,6 +333,57 @@ fun HomeScreen(
                         },
                     )
                 }
+                return@BoxWithConstraints
+            }
+            // The library's menu, hung from the More button of whichever layout is showing.
+            val libraryMenu: @Composable () -> Unit = {
+                LibraryOverflowMenu(
+                    expanded = overflowMenu,
+                    selectedSort = state.sort,
+                    selectedSource = state.sourceFilter,
+                    showGridNames = GridLabels.show.value,
+                    customNames = com.armsx2.CustomNames.enabled.value,
+                    englishTitles = EnglishTitles.enabled.value,
+                    showHidden = com.armsx2.HiddenGames.showHidden.value,
+                    onOpenCategories = { categoryPicker = true },
+                    hasCustomBackground = LibraryBackground.uri.value != null,
+                    savedBackgrounds = LibraryBackground.saved.value.size,
+                    currentBackground = LibraryBackground.current(),
+                    onDismiss = { overflowMenu = false },
+                    onOpenNavigation = onOpenMenu,
+                    onSort = viewModel::setSort,
+                    onSource = viewModel::setSourceFilter,
+                    onToggleGridNames = { GridLabels.set(!GridLabels.show.value) },
+                    onToggleCustomNames = { com.armsx2.CustomNames.set(!com.armsx2.CustomNames.enabled.value) },
+                    onToggleEnglishTitles = { EnglishTitles.set(!EnglishTitles.enabled.value) },
+                    onToggleShowHidden = { viewModel.setShowHidden(!com.armsx2.HiddenGames.showHidden.value) },
+                    onChangeBackground = { backgroundSheet = true },
+                    onViewBackground = { viewingBackground = true },
+                    onRemoveBackground = {
+                        // A picture an older version used in place, not copied in, is not ours to delete.
+                        LibraryBackground.current()?.let(LibraryBackground::remove) ?: LibraryBackground.useDefault()
+                    },
+                    onThemeInfo = { themeInfo = true },
+                    onScreensaverDelay = { screensaverDelay = true },
+                    onExitApp = { showExitConfirm = true },
+                )
+            }
+            // Deck: this app's own home screen. Like XMB mode it replaces only the library itself.
+            if (DeckMode.active) {
+                DeckHome(
+                    state = state,
+                    viewModel = viewModel,
+                    onOpenMenu = onOpenMenu,
+                    onSearch = {
+                        LibraryKeyboard.open(viewModel.state.value.query, viewModel::setQuery, searchPlaceholder)
+                    },
+                    onMore = { overflowMenu = true },
+                    onGameMenu = { game ->
+                        menuFromPad = com.armsx2.ui.common.PadInput.active.value
+                        menuGame = game
+                    },
+                    moreMenu = libraryMenu,
+                )
                 return@BoxWithConstraints
             }
             val compact = maxWidth < 600.dp
@@ -514,36 +574,7 @@ fun HomeScreen(
                                 selected = overflowMenu || tb && tbi == 3,
                                 framed = false,
                             )
-                            LibraryOverflowMenu(
-                                expanded = overflowMenu,
-                                selectedSort = state.sort,
-                                selectedSource = state.sourceFilter,
-                                showGridNames = GridLabels.show.value,
-                                customNames = com.armsx2.CustomNames.enabled.value,
-                                englishTitles = EnglishTitles.enabled.value,
-                                showHidden = com.armsx2.HiddenGames.showHidden.value,
-                                onOpenCategories = { categoryPicker = true },
-                                hasCustomBackground = LibraryBackground.uri.value != null,
-                                savedBackgrounds = LibraryBackground.saved.value.size,
-                                currentBackground = LibraryBackground.current(),
-                                onDismiss = { overflowMenu = false },
-                                onOpenNavigation = onOpenMenu,
-                                onSort = viewModel::setSort,
-                                onSource = viewModel::setSourceFilter,
-                                onToggleGridNames = { GridLabels.set(!GridLabels.show.value) },
-                                onToggleCustomNames = { com.armsx2.CustomNames.set(!com.armsx2.CustomNames.enabled.value) },
-                                onToggleEnglishTitles = { EnglishTitles.set(!EnglishTitles.enabled.value) },
-                                onToggleShowHidden = { viewModel.setShowHidden(!com.armsx2.HiddenGames.showHidden.value) },
-                                onChangeBackground = { backgroundSheet = true },
-                                onViewBackground = { viewingBackground = true },
-                                onRemoveBackground = {
-                                    // A picture an older version used in place, not copied in, is not ours to delete.
-                                    LibraryBackground.current()?.let(LibraryBackground::remove) ?: LibraryBackground.useDefault()
-                                },
-                                onThemeInfo = { themeInfo = true },
-                                onScreensaverDelay = { screensaverDelay = true },
-                                onExitApp = { showExitConfirm = true },
-                            )
+                            libraryMenu()
                         }
                     },
                     horizontalPadding = 0.dp,
@@ -2469,6 +2500,23 @@ private fun GameCover(
     }
 }
 
+/** The user's own cover for [game], if there is one. For Deck, which draws its own tiles. */
+@Composable
+internal fun libraryCustomCover(game: GameInfo): java.io.File? {
+    val covers = LocalCustomCoverMap.current
+    return remember(game.uri, covers) { CustomCovers.matchIn(covers, game) }
+}
+
+/** The marks [GameCover] puts on a cover, in the same corners, for Deck's tiles. */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.LibraryCoverBadges(game: GameInfo) {
+    if (game.locked) LockedBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
+    if (game.licenceState() == GameInfo.Licence.Installed) LicenceBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
+    if (game.trial) TrialBadge(Modifier.align(Alignment.TopStart).padding(5.dp))
+    if (game.extension.equals("PKG", ignoreCase = true)) PackageBadge(Modifier.align(Alignment.BottomStart).padding(5.dp))
+    if (com.armsx3.ArcadeGames.isArcade(game)) ArcadeBadge(Modifier.align(Alignment.BottomEnd).padding(5.dp))
+}
+
 @Composable
 private fun ArcadeBadge(modifier: Modifier = Modifier) {
     Surface(
@@ -2695,6 +2743,7 @@ object HomeInputController {
         openMenu = onOpenMenu
         gameMenu = onGameMenu
         userNavigated = false
+        DeckInput.reset()
     }
 
     fun unbind(viewModel: HomeViewModel) {
@@ -2756,6 +2805,7 @@ object HomeInputController {
     fun move(dx: Int, dy: Int): Boolean {
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.move(dx, dy)
         val viewModel = owner ?: return false
+        if (DeckMode.shown) return DeckInput.move(viewModel, dx, dy)
         userNavigated = true
         // The press that switched from touch to the pad shows where the selection is: nothing was
         // highlighted until now, so moving it would start from a spot nobody could see.
@@ -2854,6 +2904,7 @@ object HomeInputController {
     fun confirm(): Boolean {
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.confirm()
         val viewModel = owner ?: return false
+        if (DeckMode.shown) return DeckInput.confirm(viewModel)
         // As in move(): a first press only shows the selection, so it cannot launch a game that
         // was never highlighted.
         if (com.armsx2.ui.common.PadInput.justActivated) return true
@@ -2883,7 +2934,7 @@ object HomeInputController {
     fun openSelectedMenu(): Boolean {
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.options()
         val viewModel = owner ?: return false
-        val game = when (zone.value) {
+        val game = when (if (DeckMode.shown) HomeZone.Grid else zone.value) {
             HomeZone.Grid -> viewModel.selectedGame()
             HomeZone.Recents -> recentGame?.invoke(recentIndex.intValue)
             else -> null
@@ -2902,9 +2953,10 @@ object HomeInputController {
     fun back(): Boolean {
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.back()
         com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.BACK)
+        if (DeckMode.shown && DeckInput.back(owner)) return true
         // B in the Recents / Toolbar zone drops back to the grid; on the grid it
         // opens the nav drawer.
-        if (zone.value != HomeZone.Grid) {
+        if (!DeckMode.shown && zone.value != HomeZone.Grid) {
             zone.value = HomeZone.Grid
             return true
         }
@@ -2919,6 +2971,7 @@ object HomeInputController {
         // The XMB has no layouts to cycle; R1 pages down, as on the console.
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.page(1)
         val viewModel = owner ?: return false
+        if (DeckMode.shown) return DeckInput.page(viewModel, 1)
         viewModel.toggleLayout()
         return true
     }
@@ -2927,6 +2980,7 @@ object HomeInputController {
     fun cycleSort(): Boolean {
         if (xmb()) return com.armsx2.ui.xmb.XmbInput.page(-1)
         val viewModel = owner ?: return false
+        if (DeckMode.shown) return DeckInput.page(viewModel, -1)
         val entries = HomeSort.entries
         val next = entries[(viewModel.state.value.sort.ordinal + 1) % entries.size]
         viewModel.setSort(next)

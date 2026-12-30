@@ -57,6 +57,33 @@ namespace
 }
 #endif
 
+#include <charconv>
+#include <cstdlib>
+#include <cstring>
+
+// Pocket 6 Edition: whether a colour target of this size (before resolution scaling) is handed back to
+// guest memory. ARMSX3_WCB_MAX_PIXELS=<width x height> keeps Write Color Buffers to targets of at most that
+// many pixels, for games whose CPU code reads only a small one, such as an average-brightness target.
+// Unset or 0: no limit, which is the normal Write Color Buffers.
+static bool should_write_color_target(u32 width, u32 height)
+{
+	static const u32 s_max_pixels = []() -> u32
+	{
+		const char* env = std::getenv("ARMSX3_WCB_MAX_PIXELS");
+		u32 n = 0;
+
+		if (env && *env && std::from_chars(env, env + std::strlen(env), n, 10).ec == std::errc() && n)
+		{
+			rsx_log.success("ARMSX3_WCB_MAX_PIXELS: handing back colour targets of at most %u pixels", n);
+			return n;
+		}
+
+		return 0;
+	}();
+
+	return g_cfg.video.write_color_buffers && (!s_max_pixels || width * height <= s_max_pixels);
+}
+
 namespace vk
 {
 	VkCompareOp get_compare_func(rsx::comparison_function op, bool reverse_direction = false);
@@ -3664,7 +3691,7 @@ bool VKGSRender::on_framebuffer_bound(const rsx::framebuffer_layout& layout)
 	for (u8 i = 0; i < rsx::limits::color_buffers_count; ++i)
 	{
 		// Flush old address if we keep missing it
-		if (m_ctx->fb.surface_info[i].pitch && g_cfg.video.write_color_buffers)
+		if (m_ctx->fb.surface_info[i].pitch && should_write_color_target(m_ctx->fb.surface_info[i].width, m_ctx->fb.surface_info[i].height))
 		{
 			const utils::address_range32 rsx_range = m_ctx->fb.surface_info[i].get_memory_range();
 			res()->texture_cache.set_memory_read_flags(rsx_range, rsx::memory_read_flags::flush_once);
@@ -3807,7 +3834,7 @@ bool VKGSRender::on_framebuffer_bound(const rsx::framebuffer_layout& layout)
 		if (!m_ctx->fb.surface_info[index].address || !m_ctx->fb.surface_info[index].pitch) continue;
 
 		const utils::address_range32 surface_range = m_ctx->fb.surface_info[index].get_memory_range();
-		if (g_cfg.video.write_color_buffers)
+		if (should_write_color_target(m_ctx->fb.surface_info[index].width, m_ctx->fb.surface_info[index].height))
 		{
 			res()->texture_cache.lock_memory_region(
 				*m_current_command_buffer, res()->surface_cache.m_bound_render_targets[index].second, surface_range, true,
